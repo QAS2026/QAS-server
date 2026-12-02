@@ -1,10 +1,11 @@
 package com.qas.server.config;
 
+import com.qas.server.service.GitHubOAuth2UserService;
+import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
-import java.util.List;
 import org.springframework.security.config.Customizer;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -52,14 +53,15 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain security(HttpSecurity http, ClientRegistrationRepository registrations,
             OAuth2AuthorizedClientRepository authorizedClients, GitHubLoginFailureHandler loginFailureHandler,
-            FrontendProperties frontendProperties) throws Exception {
+            FrontendProperties frontendProperties, GitHubOAuth2UserService gitHubOAuth2UserService) throws Exception {
         var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations, "/oauth2/authorization");
         resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
         return http.cors(Customizer.withDefaults()).authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/config", "/api/csrf", "/api/auth/login", "/error", "/oauth2/**", "/login/**").permitAll()
+                .requestMatchers("/api/csrf", "/api/auth/login", "/error", "/oauth2/**", "/login/**").permitAll()
                 .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .oauth2Login(oauth -> oauth.authorizedClientRepository(authorizedClients).authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(resolver))
+                        .userInfoEndpoint(endpoint -> endpoint.userService(gitHubOAuth2UserService))
                         .defaultSuccessUrl(frontendProperties.homeUrl(), true).failureHandler(loginFailureHandler))
                 .logout(logout -> logout.logoutUrl("/api/auth/logout")
                         .logoutSuccessHandler((request, response, authentication) -> response.setStatus(204))

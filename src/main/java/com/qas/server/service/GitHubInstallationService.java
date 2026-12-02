@@ -11,26 +11,19 @@ import com.qas.server.dto.GitHubInstallationResponse;
 import com.qas.server.dto.GitHubRepositoryResponse;
 import com.qas.server.dto.GitHubRepositoryPageResponse;
 import com.qas.server.exception.GitHubIntegrationException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 @Service
+@RequiredArgsConstructor
 public class GitHubInstallationService {
     private static final int INSTALLATIONS_PER_PAGE = 100;
     private static final int MAX_INSTALLATION_PAGES = 100;
     private final GitHubApiClient gitHubApiClient;
     private final GitHubProperties gitHubProperties;
     private final GitHubInstallationStateService installationStateService;
-
     private final FrontendProperties frontendProperties;
-
-    public GitHubInstallationService(GitHubApiClient gitHubApiClient, GitHubProperties gitHubProperties,
-            GitHubInstallationStateService installationStateService, FrontendProperties frontendProperties) {
-        this.gitHubApiClient = gitHubApiClient;
-        this.gitHubProperties = gitHubProperties;
-        this.installationStateService = installationStateService;
-        this.frontendProperties = frontendProperties;
-    }
 
     public List<GitHubInstallationResponse> getInstallations(Authentication authentication) {
         List<GitHubInstallationResponse> installations = new ArrayList<>();

@@ -11,7 +11,8 @@ class GitHubLoginFailureHandlerTest {
     @ParameterizedTest
     @CsvSource({"incorrect_client_credentials,credentials", "invalid_client,credentials", "redirect_uri_mismatch,redirect",
             "authorization_request_not_found,session", "invalid_state_parameter,session", "bad_verification_code,code",
-            "unverified_user_email,email", "access_denied,cancelled", "invalid_token_response,token", "invalid_user_info_response,profile"})
+            "unverified_user_email,email", "access_denied,cancelled", "invalid_token_response,token",
+            "invalid_user_info_response,profile", "member_persistence_failed,storage"})
     void emitsOnlySafeFailureCategory(String code, String expected) throws Exception {
         var exception = new OAuth2AuthenticationException(new OAuth2Error(code, "private-token-do-not-echo", null));
         var response = new MockHttpServletResponse();

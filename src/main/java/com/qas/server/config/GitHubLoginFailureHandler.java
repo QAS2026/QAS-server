@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.Map;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.*;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.AuthenticationException;
@@ -12,6 +13,7 @@ import org.springframework.security.web.authentication.AuthenticationFailureHand
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class GitHubLoginFailureHandler implements AuthenticationFailureHandler {
     private static final Logger log = LoggerFactory.getLogger(GitHubLoginFailureHandler.class);
     private static final Map<String, String> CATEGORIES = Map.ofEntries(
@@ -25,10 +27,6 @@ public class GitHubLoginFailureHandler implements AuthenticationFailureHandler {
             Map.entry("access_denied", "cancelled"));
 
     private final FrontendProperties frontendProperties;
-
-    public GitHubLoginFailureHandler(FrontendProperties frontendProperties) {
-        this.frontendProperties = frontendProperties;
-    }
 
     @Override
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response,
@@ -51,6 +49,7 @@ public class GitHubLoginFailureHandler implements AuthenticationFailureHandler {
         if (exception instanceof OAuth2AuthenticationException oauth) {
             return switch (oauth.getError().getErrorCode()) {
                 case "invalid_token_response" -> "token";
+                case "member_persistence_failed" -> "storage";
                 case "invalid_user_info_response", "missing_user_info_uri", "missing_user_name_attribute" -> "profile";
                 default -> "login";
             };

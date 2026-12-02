@@ -2,6 +2,7 @@ package com.qas.server.client;
 
 import java.util.Map;
 import com.qas.server.exception.GitHubIntegrationException;
+import lombok.RequiredArgsConstructor;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
@@ -13,14 +14,10 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 @Component
-public class GitHubApiClient {
-    private final RestClient restClient;
+@RequiredArgsConstructor
+public class GitHubApiClient { // http상태코드
+    private final RestClient githubRestClient;
     private final OAuth2AuthorizedClientManager authorizedClientManager;
-
-    public GitHubApiClient(RestClient githubRestClient, OAuth2AuthorizedClientManager authorizedClientManager) {
-        this.restClient = githubRestClient;
-        this.authorizedClientManager = authorizedClientManager;
-    }
 
     public Map<String, Object> fetchInstallationsPage(int page, Authentication authentication) {
         return get("/user/installations?per_page=100&page=" + page, authentication);
@@ -38,7 +35,7 @@ public class GitHubApiClient {
                 throw new GitHubIntegrationException(401, "GitHub에 다시 로그인해 주세요.");
             }
 
-            var response = restClient.get().uri(path)
+            var response = githubRestClient.get().uri(path)
                     .headers(headers -> headers.setBearerAuth(authorizedClient.getAccessToken().getTokenValue()))
                     .retrieve().body(new ParameterizedTypeReference<Map<String, Object>>() {});
             if (response == null) {

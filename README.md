@@ -1,20 +1,31 @@
 # QAS Server
 
-웹사이트 또는 GitHub 저장소를 대상으로 AI QA를 제공할 서비스의 Spring Boot 백엔드입니다. 현재는 GitHub 로그인·로그아웃, GitHub App 설치 검증, 설치 계정과 접근 가능한 저장소 조회를 제공합니다.
+웹사이트 또는 GitHub 저장소를 대상으로 AI QA를 제공할 서비스의 Spring Boot 백엔드입니다. 현재는 GitHub 로그인·로그아웃, MySQL 회원 정보 저장, GitHub App 설치 검증 및 저장소 조회를 제공합니다.
 
 ## 실행 환경
 
 - Java 25
 - Spring Boot 4.1.1
 - Gradle 9.8.1 Wrapper
-
-기존 프로젝트 패키지 `com.qas.server`, 애플리케이션 진입점, Gradle 버전과 GitHub Actions CI를 유지합니다. 프론트엔드 소스는 이 저장소에 포함하지 않습니다.
+- MySQL
 
 ## 로컬 실행
 
 IntelliJ에서 프로젝트 루트를 열고 Project SDK / Gradle JVM을 JDK 25로 설정합니다. 실행 구성의 Working directory는 프로젝트 루트로 지정합니다.
 
-`config/local.properties.example`을 `config/local.properties`로 복사한 뒤 GitHub App 정보를 채웁니다. 실제 설정 파일은 Git에서 제외합니다.
+Docker Desktop을 실행한 뒤 서버 저장소 루트에서 MySQL을 시작합니다.
+
+```sh
+cp -n .env.example .env
+# .env의 MYSQL_PASSWORD와 MYSQL_ROOT_PASSWORD를 로컬 비밀번호로 바꿉니다.
+docker compose up -d --wait mysql
+```
+
+MySQL은 `qas` 데이터베이스와 애플리케이션 전용 사용자 `qas`를 생성합니다. `.env`의 `MYSQL_PASSWORD`와 아래 `spring.datasource.password`를 같은 값으로 설정합니다. 3306 포트를 이미 사용 중이면 `.env`의 `MYSQL_PORT`와 JDBC URL의 포트를 함께 바꿉니다.
+
+애플리케이션 첫 실행 시 Hibernate가 `members` 테이블을 생성합니다. MySQL 데이터는 Docker 볼륨에 남으므로 컨테이너를 다시 만들어도 유지됩니다.
+
+`config/local.properties.example`을 `config/local.properties`로 복사한 뒤 MySQL 접속 정보와 GitHub App 값을 채웁니다. 실제 설정 파일은 Git에서 제외합니다.
 
 ```properties
 app.github.client-id=YOUR_CLIENT_ID
@@ -22,6 +33,9 @@ app.github.client-secret=YOUR_CLIENT_SECRET
 app.github.app-id=YOUR_NUMERIC_APP_ID
 app.github.slug=your-app-slug
 app.frontend.base-url=http://localhost:3000
+spring.datasource.url=jdbc:mysql://localhost:3306/qas?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+spring.datasource.username=qas
+spring.datasource.password=YOUR_DATABASE_PASSWORD
 ```
 
 환경 변수로 설정할 수도 있습니다.
@@ -33,6 +47,10 @@ app.frontend.base-url=http://localhost:3000
 | `GITHUB_APP_ID` | 숫자 App ID | 없음 |
 | `GITHUB_APP_SLUG` | GitHub App 페이지 URL의 마지막 이름 | 없음 |
 | `FRONTEND_BASE_URL` | 로그인·설치 이후 이동할 프론트엔드 origin, CORS 허용 origin | `http://localhost:3000` |
+| `DB_URL` | MySQL JDBC URL | `jdbc:mysql://localhost:3306/qas` (연결 시간대 UTC) |
+| `DB_USERNAME` | MySQL 사용자 | `qas` |
+| `DB_PASSWORD` | MySQL 비밀번호 | 빈 문자열 |
+| `JPA_DDL_AUTO` | Hibernate 스키마 관리 방식 | `update` |
 | `PORT` | 서버 포트 | `8080` |
 | `COOKIE_SECURE` | HTTPS용 세션 쿠키 설정 | `false` |
 
@@ -42,7 +60,9 @@ app.frontend.base-url=http://localhost:3000
 ./gradlew bootRun
 ```
 
-진입점은 `com.qas.server.QasServerApplication`입니다. GitHub 인증값이 없어도 서버를 실행할 수 있으며, `/api/config`의 `githubConfigured`는 `false`를 반환합니다.
+진입점은 `com.qas.server.QasServerApplication`입니다. 실행에는 MySQL 연결이 필요합니다. GitHub App 설정이 빠진 상태에서 로그인을 시도하면 프론트엔드에 로그인 불가 안내가 표시됩니다.
+
+QA Studio 화면은 [QAS-client](https://github.com/QAS2026/QAS-client)에서 실행합니다. 로컬 기본값은 클라이언트 `http://localhost:3000`과 서버 `http://localhost:8080`입니다. 클라이언트 포트를 변경하면 서버의 `FRONTEND_BASE_URL`도 같은 origin으로 설정합니다. 이 값은 CORS와 로그인·설치 완료 후 돌아갈 주소에 적용됩니다.
 
 ## GitHub App 등록
 
@@ -66,11 +86,10 @@ Client ID와 App ID는 서로 다른 값입니다. 현재는 사용자 토큰으
 
 | 메서드 | 경로 | 기능 |
 | --- | --- | --- |
-| GET | `/api/config` | GitHub 설정 여부 |
 | GET | `/api/csrf` | CSRF token / headerName |
 | GET | `/api/auth/login` | GitHub 로그인 시작 |
 | GET | `/login/oauth2/code/github` | Spring Security OAuth 콜백 |
-| GET | `/api/me` | 현재 로그인 사용자 공개 프로필 |
+| GET | `/api/me` | 저장된 사용자 공개 프로필과 내부 회원 ID `memberId` |
 | POST | `/api/auth/logout` | 세션 폐기, 성공 시 204 |
 | GET | `/api/github/installations` | 현재 앱의 활성 설치 중 사용자에게 접근 가능한 설치 |
 | POST | `/api/github/installations/start` | 설치 URL 발급 (`url` 필드) |
@@ -86,7 +105,9 @@ Client ID와 App ID는 서로 다른 값입니다. 현재는 사용자 토큰으
 5. 로그인 성공 시 프론트엔드 `/`로, 실패 시 `/?authError=...`로 돌아옵니다.
 6. 설치 완료 시 프론트엔드 `/?installation=...`로 돌아옵니다. 상태값은 `success`, `pending`, `invalid-state`, `failed`, `unverified`입니다.
 
-OAuth 토큰을 프론트엔드에 전달하지 않습니다. `/api/me`는 인증이 없으면 401을 반환합니다. 로그인 오류는 인증값·세션·콜백·토큰 교환 등의 고정된 범주로 분류하며 예외 메시지나 비밀값은 로그에 기록하지 않습니다.
+로그인할 때 GitHub 계정 ID를 기준으로 `members`의 회원을 생성하거나 공개 프로필과 최근 로그인 시각을 갱신합니다. GitHub 닉네임을 바꿔도 내부 `memberId`는 유지됩니다. `/api/me`의 `id`는 GitHub 계정 ID입니다. 이메일과 OAuth 토큰은 회원 DB에 저장하지 않습니다.
+
+`/api/me`는 인증이 없거나 해당 세션의 회원 정보가 없으면 401을 반환합니다. 회원 저장에 실패하면 로그인을 완료하지 않고 `authError=storage`로 이동합니다. OAuth 토큰은 브라우저에 전달하지 않으며, 로그인 오류 로그에는 고정된 오류 분류만 남깁니다.
 
 로컬에서는 서버와 클라이언트 모두 `localhost`를 사용하세요. `127.0.0.1`과 섞으면 세션 쿠키가 공유되지 않습니다. 배포 시 HTTPS와 `COOKIE_SECURE=true`를 사용합니다. 현재 SameSite=Lax 정책에서는 프론트와 서버가 같은 site에 있어야 합니다. 서로 다른 site에 배포하려면 쿠키 정책과 CSRF 구성을 별도로 검토해야 합니다.
 
@@ -94,15 +115,17 @@ OAuth 토큰을 프론트엔드에 전달하지 않습니다. `/api/me`는 인�
 
 ```text
 com.qas.server
-  controller/   AuthController, AppConfigController, GitHubInstallationController
-  service/      AuthService, GitHubInstallationService, GitHubInstallationStateService
+  controller/   AuthController, CsrfController, GitHubInstallationController
+  service/      GitHub 로그인, App 설치 확인, 회원 저장
   client/       GitHubApiClient
+  entity/       Member
+  repository/   MemberRepository
   dto/          API 응답 DTO (*Response)
   exception/    GitHubIntegrationException, GlobalExceptionHandler
   config/       SecurityConfig, GitHubClientConfig, 인증 및 프론트엔드 설정
 ```
 
-`Controller → Service → GitHubApiClient → GitHub API` 순서로 처리합니다. 컨트롤러는 HTTP 요청·응답, 서비스는 설치 검증과 권한 확인, 클라이언트는 외부 API 통신을 담당합니다. DB를 사용하지 않으므로 Entity / Repository는 없습니다. DB 저장소를 추가할 때 `repository/*Repository` 명명을 사용합니다.
+GitHub 설치 요청은 `Controller → Service → GitHubApiClient → GitHub API` 순서로 처리합니다. OAuth 로그인에서 받은 프로필은 `GitHubOAuth2UserService → MemberService → MemberRepository`를 거쳐 MySQL에 저장합니다.
 
 ## 테스트
 
@@ -110,8 +133,10 @@ com.qas.server
 ./gradlew build --no-daemon
 ```
 
-기존 애플리케이션 시작 테스트와 함께 OAuth 리다이렉트·PKCE, 미인증 접근 차단, CSRF, CORS, 공개 프로필, 설치 state 만료·재사용 방지, 설치 접근 권한, 앱 ID와 중지 상태 필터링, 인증 취소 응답, 오류 정보 노출 방지를 검증합니다. 자동 테스트의 GitHub API는 대역을 사용하며 실제 GitHub 승인·설치는 등록한 앱과 프론트엔드를 연결한 뒤 확인해야 합니다.
+기본 빌드는 테스트 전용 H2 DB를 사용합니다. 기존 GitHub 연동 테스트와 함께 회원 생성, 재로그인, 동시 로그인 시 중복 방지, DB 장애 시 로그인 거부를 검증합니다. 테스트에서 GitHub API는 대역을 사용합니다.
+
+MySQL에서도 확인하려면 테스트 전용 데이터베이스를 준비하고 `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`로 접속 정보를 지정합니다. 테스트는 회원 데이터를 초기화하므로 개발·운영 DB와 분리합니다.
 
 ## 현재 범위
 
-회원·설치 정보의 DB 저장, 웹훅, 앱 private key 기반 백그라운드 작업, LLM QA 실행은 아직 구현하지 않았습니다. 세션과 access/refresh token은 서버 메모리에서 유지되며 재시작·로그아웃·세션 만료 시 다시 로그인해야 합니다.
+다음 구현 범위는 설치 정보 DB 저장, 웹훅, 앱 private key를 사용하는 백그라운드 작업, LLM QA 실행입니다. 세션과 access/refresh token은 서버 메모리에 유지되며 재시작·로그아웃·세션 만료 시 다시 로그인해야 합니다.

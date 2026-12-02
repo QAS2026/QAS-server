@@ -7,10 +7,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import com.qas.server.client.GitHubApiClient;
 import com.qas.server.service.GitHubInstallationStateService;
+import com.qas.server.service.MemberService;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -24,9 +26,11 @@ import static org.hamcrest.Matchers.*;
 
 @SpringBootTest(properties={"app.github.client-id=test-client", "app.github.client-secret=test-secret", "app.github.app-id=42", "app.github.slug=qa-test", "app.frontend.base-url=http://localhost:3000"})
 @AutoConfigureMockMvc
+@TestPropertySource(locations = "classpath:database-test.properties")
 class GitHubInstallationControllerTest {
     @Autowired MockMvc mvc;
     @Autowired GitHubInstallationStateService states;
+    @Autowired MemberService members;
     @MockitoBean GitHubApiClient github;
 
     @Test void configuredFrontendCanSendCredentialedApiRequests() throws Exception {
@@ -40,19 +44,23 @@ class GitHubInstallationControllerTest {
     }
 
     @Test void untrustedFrontendCannotReadApiResponses() throws Exception {
-        mvc.perform(get("/api/config").header("Origin", "https://untrusted.example"))
+        mvc.perform(get("/api/csrf").header("Origin", "https://untrusted.example"))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
 
-    @Test void anonymousCanReadConfigButNotPrivateApis() throws Exception {
-        mvc.perform(get("/api/config")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.githubConfigured").value(true));
+    @Test void anonymousCanReadCsrfTokenButNotPrivateApis() throws Exception {
+        mvc.perform(get("/api/csrf")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.token", not(emptyString())))
+                .andExpect(jsonPath("$.headerName").value("X-CSRF-TOKEN"));
         mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/github/installations")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/github/installations/start").with(csrf())).andExpect(status().isUnauthorized());
     }
     @Test void loginUsesAppClientAndPkce() throws Exception {
+        mvc.perform(get("/api/auth/login"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/oauth2/authorization/github"));
         mvc.perform(get("/oauth2/authorization/github"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string("Location", allOf(containsString("client_id=test-client"),
@@ -65,9 +73,12 @@ class GitHubInstallationControllerTest {
         mvc.perform(post("/api/auth/logout").with(oauth2Login()).with(csrf())).andExpect(status().isNoContent());
     }
     @Test void profileReturnsOnlyPublicFields() throws Exception {
+        var member = members.saveGitHubMember(1, "octocat", "Octocat", "");
         mvc.perform(get("/api/me").with(oauth2Login().attributes(a -> {
-            a.put("id", 1); a.put("login", "octocat"); a.put("email", "private@example.com");
-        }))).andExpect(status().isOk()).andExpect(jsonPath("$.login").value("octocat"))
+            a.put("id", 1); a.put("login", "old-octocat"); a.put("email", "private@example.com");
+        }))).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.login").value("octocat"))
+                .andExpect(jsonPath("$.memberId").value(member.getId()))
                 .andExpect(jsonPath("$.email").doesNotExist()).andExpect(jsonPath("$.accessToken").doesNotExist());
     }
     @Test void installStartsWithServerGeneratedState() throws Exception {

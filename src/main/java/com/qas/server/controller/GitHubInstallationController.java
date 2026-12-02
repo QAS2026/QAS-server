@@ -8,6 +8,7 @@ import com.qas.server.dto.GitHubInstallationResponse;
 import com.qas.server.dto.GitHubInstallationStartResponse;
 import com.qas.server.dto.GitHubRepositoryPageResponse;
 import com.qas.server.service.GitHubInstallationService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -19,21 +20,18 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/github/installations")
+@RequiredArgsConstructor
+@RequestMapping("/api/github/installations") //공통주소
 public class GitHubInstallationController {
     private final GitHubInstallationService installationService;
 
-    public GitHubInstallationController(GitHubInstallationService installationService) {
-        this.installationService = installationService;
-    }
-
     @GetMapping
-    public List<GitHubInstallationResponse> getInstallations(Authentication authentication) {
+    public List<GitHubInstallationResponse> getInstallations(Authentication authentication) {// 섦치목록 반환
         return installationService.getInstallations(authentication);
     }
 
     @GetMapping("/{id}/repositories")
-    public GitHubRepositoryPageResponse getRepositories(@PathVariable long id,
+    public GitHubRepositoryPageResponse getRepositories(@PathVariable long id,  //권환확인후 레포반환
             @RequestParam(defaultValue = "1") int page, Authentication authentication) {
         return installationService.getRepositories(id, page, authentication);
     }
@@ -44,7 +42,7 @@ public class GitHubInstallationController {
     }
 
     @GetMapping("/callback")
-    public ResponseEntity<Void> completeInstallation(@RequestParam(required = false) String state,
+    public ResponseEntity<Void> completeInstallation(@RequestParam(required = false) String state, // 돌아오면 여기로
             @RequestParam(name = "installation_id", required = false) Long installationId,
             @RequestParam(name = "setup_action", required = false) String setupAction,
             HttpServletRequest request, Authentication authentication) {
