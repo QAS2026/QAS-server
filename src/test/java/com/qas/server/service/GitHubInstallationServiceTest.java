@@ -1,6 +1,8 @@
 package com.qas.server.service;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.*;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -13,6 +15,10 @@ import com.qas.server.config.GitHubProperties;
 import com.qas.server.config.FrontendProperties;
 import com.qas.server.client.GitHubApiClient;
 import com.qas.server.exception.GitHubIntegrationException;
+import com.qas.server.dto.GitHubRepositoryPageResponse;
+import com.qas.server.entity.Member;
+import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.mockito.ArgumentCaptor;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,6 +29,7 @@ class GitHubInstallationServiceTest {
     GitHubInstallationService installationService;
     MockRestServiceServer server;
     Authentication authentication = mock(Authentication.class);
+    GitHubCatalogService catalog = mock(GitHubCatalogService.class);
     @BeforeEach void setup() {
         var builder = RestClient.builder().baseUrl("https://api.github.com");
         server = MockRestServiceServer.bindTo(builder).build();
@@ -33,8 +40,16 @@ class GitHubInstallationServiceTest {
                 .userInfoUri("https://api.github.com/user").userNameAttributeName("id").build();
         var token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "server-only-token", Instant.now(), Instant.now().plusSeconds(3600));
         when(manager.authorize(any())).thenReturn(new OAuth2AuthorizedClient(registration, "test-user", token));
+        var user = mock(OAuth2User.class);
+        when(user.getAttributes()).thenReturn(Map.of("id", 1));
+        when(authentication.getPrincipal()).thenReturn(user);
+        var members = mock(MemberService.class);
+        var member = mock(Member.class);
+        when(member.getId()).thenReturn(1L);
+        when(members.getByGitHubId(1)).thenReturn(member);
         installationService = new GitHubInstallationService(new GitHubApiClient(builder.build(), manager),
-                new GitHubProperties("client", "secret", "42", "qa-test"), new GitHubInstallationStateService(), new FrontendProperties("http://localhost:3000"));
+                new GitHubProperties("client", "secret", "42", "qa-test"), new GitHubInstallationStateService(),
+                new FrontendProperties("http://localhost:3000"), members, catalog);
     }
     @AfterEach void verifyRequests() { server.verify(); }
     @Test void filtersOtherAppsAndSuspendedInstallations() {
@@ -46,18 +61,34 @@ class GitHubInstallationServiceTest {
                     {"id":102,"app_id":99,"account":{},"suspended_at":null},
                     {"id":103,"app_id":42,"account":{},"suspended_at":"2026-01-01"}]}
                   """, MediaType.APPLICATION_JSON));
-        var result = installationService.getInstallations(authentication);
-        assertEquals(1, result.size()); assertEquals(101, result.getFirst().id());
+        server.expect(requestTo("https://api.github.com/user/installations/101/repositories?per_page=30&page=1"))
+                .andRespond(withSuccess("{\"total_count\":0,\"repositories\":[]}", MediaType.APPLICATION_JSON));
+        installationService.refresh(authentication);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<GitHubCatalogService.InstallationSnapshot>> snapshots = ArgumentCaptor.forClass(List.class);
+        verify(catalog).replace(eq(1L), snapshots.capture());
+        assertEquals(1, snapshots.getValue().size());
+        assertEquals(101, snapshots.getValue().getFirst().installation().id());
     }
-    @Test void repositoryAccessRequiresVerifiedInstallation() {
-        server.expect(requestTo("https://api.github.com/user/installations?per_page=100&page=1"))
-                .andRespond(withSuccess("{\"installations\":[]}", MediaType.APPLICATION_JSON));
-        var error = assertThrows(GitHubIntegrationException.class, () -> installationService.getRepositories(999, 1, authentication));
-        assertEquals(403, error.getStatus());
+    @Test void cachedRepositoryPagesDoNotCallGitHub() {
+        when(catalog.isInitialized(1)).thenReturn(true);
+        var page = new GitHubRepositoryPageResponse(0, 2, List.of());
+        when(catalog.getRepositories(1, 101, 2)).thenReturn(page);
+        assertEquals(page, installationService.getRepositories(101, 2, authentication));
     }
     @Test void revokedTokenReturnsReauthenticationWithoutLeakingGitHubResponse() {
         server.expect(anything()).andRespond(withUnauthorizedRequest());
         var error = assertThrows(GitHubIntegrationException.class, () -> installationService.getInstallations(authentication));
         assertEquals(401, error.getStatus()); assertFalse(error.getMessage().contains("server-only-token"));
+        verify(catalog, never()).replace(anyLong(), anyList());
+    }
+    @Test void failedRepositoryRefreshDoesNotReplaceSavedCatalog() {
+        server.expect(anything()).andRespond(withSuccess("""
+                {"installations":[{"id":101,"app_id":42,"account":{"login":"octocat","type":"User"},
+                "repository_selection":"selected"}]}
+                """, MediaType.APPLICATION_JSON));
+        server.expect(anything()).andRespond(withServerError());
+        assertThrows(GitHubIntegrationException.class, () -> installationService.refresh(authentication));
+        verify(catalog, never()).replace(anyLong(), anyList());
     }
 }

@@ -3,6 +3,7 @@ package com.qas.server.controller;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -13,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.qas.server.client.GitHubApiClient;
 import com.qas.server.service.GitHubInstallationStateService;
 import com.qas.server.service.MemberService;
+import com.qas.server.repository.MemberRepository;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -31,7 +33,13 @@ class GitHubInstallationControllerTest {
     @Autowired MockMvc mvc;
     @Autowired GitHubInstallationStateService states;
     @Autowired MemberService members;
+    @Autowired MemberRepository memberRepository;
     @MockitoBean GitHubApiClient github;
+
+    @BeforeEach void registerMember() {
+        memberRepository.deleteAll();
+        members.saveGitHubMember(1, "octocat", "Octocat", "");
+    }
 
     @Test void configuredFrontendCanSendCredentialedApiRequests() throws Exception {
         mvc.perform(options("/api/github/installations/start")
@@ -91,10 +99,12 @@ class GitHubInstallationControllerTest {
                 "account", Map.of("login", "octocat", "type", "User"), "repository_selection", "selected");
         when(github.fetchInstallationsPage(eq(1), any()))
                 .thenReturn(Map.of("installations", List.of(installation)));
-        mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login())
+        when(github.fetchRepositoriesPage(eq(101L), eq(1), any()))
+                .thenReturn(Map.of("total_count", 0, "repositories", List.of()));
+        mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login().attributes(a -> a.put("id", 1)))
                         .param("state", state).param("installation_id", "101").param("setup_action", "install"))
                 .andExpect(redirectedUrl("http://localhost:3000/?installation=success"));
-        mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login())
+        mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login().attributes(a -> a.put("id", 1)))
                         .param("state", state).param("installation_id", "101").param("setup_action", "install"))
                 .andExpect(redirectedUrl("http://localhost:3000/?installation=invalid-state"));
         verify(github, times(1)).fetchInstallationsPage(eq(1), any());
@@ -102,7 +112,7 @@ class GitHubInstallationControllerTest {
     @Test void cannotClaimAnotherUsersInstallation() throws Exception {
         var session = new MockHttpSession(); var state = states.issue(session);
         when(github.fetchInstallationsPage(eq(1), any())).thenReturn(Map.of("installations", List.of()));
-        mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login())
+        mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login().attributes(a -> a.put("id", 1)))
                         .param("state", state).param("installation_id", "999").param("setup_action", "install"))
                 .andExpect(redirectedUrl("http://localhost:3000/?installation=unverified"));
     }

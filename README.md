@@ -1,6 +1,6 @@
 # QAS Server
 
-웹사이트 또는 GitHub 저장소를 대상으로 AI QA를 제공할 서비스의 Spring Boot 백엔드입니다. 현재는 GitHub 로그인·로그아웃, MySQL 회원 정보 저장, GitHub App 설치 검증 및 저장소 조회를 제공합니다.
+웹사이트 또는 GitHub 저장소를 대상으로 AI QA를 제공할 서비스의 Spring Boot 백엔드입니다. 현재는 GitHub 로그인·로그아웃, MySQL 회원 정보 저장, GitHub App 설치 검증, 회원별 설치·저장소 목록 저장 및 마지막 선택 복원을 제공합니다.
 
 ## 실행 환경
 
@@ -23,7 +23,7 @@ docker compose up -d --wait mysql
 
 MySQL은 `qas` 데이터베이스와 애플리케이션 전용 사용자 `qas`를 생성합니다. `.env`의 `MYSQL_PASSWORD`와 아래 `spring.datasource.password`를 같은 값으로 설정합니다. 3306 포트를 이미 사용 중이면 `.env`의 `MYSQL_PORT`와 JDBC URL의 포트를 함께 바꿉니다.
 
-애플리케이션 첫 실행 시 Hibernate가 `members` 테이블을 생성합니다. MySQL 데이터는 Docker 볼륨에 남으므로 컨테이너를 다시 만들어도 유지됩니다.
+애플리케이션 첫 실행 시 Hibernate가 `members`, `member_github_catalogs`, `member_github_installations`, `member_github_repositories` 테이블을 생성합니다. 기존 DB에도 `ddl-auto=update`로 새 테이블이 추가됩니다. MySQL 데이터는 Docker 볼륨에 남으므로 컨테이너를 다시 만들어도 유지됩니다.
 
 `config/local.properties.example`을 `config/local.properties`로 복사한 뒤 MySQL 접속 정보와 GitHub App 값을 채웁니다. 실제 설정 파일은 Git에서 제외합니다.
 
@@ -75,7 +75,7 @@ QA Studio 화면은 [QAS-client](https://github.com/QAS2026/QAS-client)에서 �
 | Setup URL | `http://localhost:8080/api/github/installations/callback` |
 | Request user authorization (OAuth) during installation | 체크 해제: 로그인 후 설치하는 별도 흐름 |
 | Expire user authorization tokens | 체크 유지 |
-| Redirect on update | 체크 해제: 화면에서 설치 정보를 다시 조회 |
+| Redirect on update | 체크 해제: 화면에서 설치 정보 새로고침 API 호출 |
 | Webhook → Active | 체크 해제: 현재 웹훅 미구현 |
 | Repository permissions → Metadata | Read-only |
 | Contents 및 나머지 권한 | 현재 목록 조회에는 추가 권한 불필요. 향후 코드 QA에 Contents Read-only 필요 |
@@ -91,10 +91,13 @@ Client ID와 App ID는 서로 다른 값입니다. 현재는 사용자 토큰으
 | GET | `/login/oauth2/code/github` | Spring Security OAuth 콜백 |
 | GET | `/api/me` | 저장된 사용자 공개 프로필과 내부 회원 ID `memberId` |
 | POST | `/api/auth/logout` | 세션 폐기, 성공 시 204 |
-| GET | `/api/github/installations` | 현재 앱의 활성 설치 중 사용자에게 접근 가능한 설치 |
+| GET | `/api/github/installations` | 회원별로 저장된 설치 목록. 최초 조회 시 GitHub와 동기화 |
+| POST | `/api/github/installations/refresh` | GitHub에서 설치·저장소 전체 목록을 갱신하고 설치 목록 반환 |
+| GET | `/api/github/installations/selection` | 마지막으로 선택한 `installationId`, `repositoryId` 반환 |
+| POST | `/api/github/installations/selection` | 해당 회원의 저장된 목록에서 설치·저장소를 검증하고 마지막 선택 저장 |
 | POST | `/api/github/installations/start` | 설치 URL 발급 (`url` 필드) |
 | GET | `/api/github/installations/callback` | state 및 설치 접근 권한 검증 |
-| GET | `/api/github/installations/{id}/repositories?page=1` | 설치 권한 검증 후 저장소 조회, 30개씩 |
+| GET | `/api/github/installations/{id}/repositories?page=1` | 해당 회원의 DB에 저장된 저장소 조회, 이름·ID 순서로 30개씩 |
 
 프론트엔드 연결 시 다음을 적용합니다.
 
@@ -104,6 +107,15 @@ Client ID와 App ID는 서로 다른 값입니다. 현재는 사용자 토큰으
 4. 설치 API가 반환한 `url`로 브라우저를 이동합니다.
 5. 로그인 성공 시 프론트엔드 `/`로, 실패 시 `/?authError=...`로 돌아옵니다.
 6. 설치 완료 시 프론트엔드 `/?installation=...`로 돌아옵니다. 상태값은 `success`, `pending`, `invalid-state`, `failed`, `unverified`입니다.
+7. 화면 진입 시 설치 목록과 `/api/github/installations/selection`을 조회하고, 저장된 선택이 있으면 해당 설치의 저장소 페이지를 표시합니다. 페이지당 30개이며, 페이지를 이동해도 GitHub API를 다시 호출하지 않습니다.
+8. 사용자가 저장소를 선택하면 `/api/github/installations/selection`에 `{"installationId": 101, "repositoryId": 123}`를 POST합니다. 응답도 같은 형식입니다. 선택한 적이 없거나 선택한 저장소가 갱신 시 사라지면 두 필드는 `null`입니다.
+9. 새로고침 버튼이나 GitHub 설정 변경 후에는 `/api/github/installations/refresh`에 POST하고 설치 목록과 마지막 선택을 다시 표시합니다. 모든 POST에는 CSRF 토큰이 필요합니다.
+
+설치·저장소 목록의 첫 조회는 현재 앱의 활성 설치와 설치별 접근 가능한 저장소를 GitHub의 마지막 페이지까지 조회해 회원별로 저장합니다. 설치가 없는 빈 목록도 저장하므로 재진입할 때 반복 조회하지 않습니다. 설치 완료 콜백은 저장된 목록을 신뢰하지 않고 GitHub에서 새로 조회한 결과로 검증·동기화합니다.
+
+갱신은 전체 조회가 성공한 뒤 하나의 DB 트랜잭션으로 반영합니다. GitHub 조회나 DB 저장이 실패하면 기존 목록과 선택을 유지합니다. 갱신 결과에 계속 포함된 선택은 유지하고, 삭제·접근 해제·설치 중지 등으로 사라진 선택은 초기화합니다. 같은 조직 설치라도 회원별로 접근 가능한 저장소가 다를 수 있어 목록과 선택은 회원별로 분리합니다.
+
+저장된 목록은 화면 표시와 선택 복원용입니다. 현재 QA 실행 API는 없으며, 향후 실제 QA나 코드 접근을 구현할 때는 저장된 목록만으로 권한을 허용하지 않고 GitHub에서 최신 접근 권한을 확인해야 합니다.
 
 로그인할 때 GitHub 계정 ID를 기준으로 `members`의 회원을 생성하거나 공개 프로필과 최근 로그인 시각을 갱신합니다. GitHub 닉네임을 바꿔도 내부 `memberId`는 유지됩니다. `/api/me`의 `id`는 GitHub 계정 ID입니다. 이메일과 OAuth 토큰은 회원 DB에 저장하지 않습니다.
 
@@ -116,16 +128,16 @@ Client ID와 App ID는 서로 다른 값입니다. 현재는 사용자 토큰으
 ```text
 com.qas.server
   controller/   AuthController, CsrfController, GitHubInstallationController
-  service/      GitHub 로그인, App 설치 확인, 회원 저장
+  service/      GitHub 로그인, App 설치 확인, 회원 저장, 회원별 목록 동기화·선택 저장
   client/       GitHubApiClient
-  entity/       Member
-  repository/   MemberRepository
-  dto/          API 응답 DTO (*Response)
+  entity/       Member, GitHubCatalog, GitHubInstallation, GitHubRepository
+  repository/   회원·설치·저장소·선택의 JPA 저장소
+  dto/          API 요청·응답 DTO
   exception/    GitHubIntegrationException, GlobalExceptionHandler
   config/       SecurityConfig, GitHubClientConfig, 인증 및 프론트엔드 설정
 ```
 
-GitHub 설치 요청은 `Controller → Service → GitHubApiClient → GitHub API` 순서로 처리합니다. OAuth 로그인에서 받은 프로필은 `GitHubOAuth2UserService → MemberService → MemberRepository`를 거쳐 MySQL에 저장합니다.
+GitHub 최초 조회·새로고침·설치 완료 요청은 `Controller → GitHubInstallationService → GitHubApiClient → GitHub API` 순서로 조회한 뒤 `GitHubCatalogService → Repository`를 통해 저장합니다. 일반 목록 조회와 선택 저장은 DB를 사용합니다. OAuth 로그인에서 받은 프로필은 `GitHubOAuth2UserService → MemberService → MemberRepository`를 거쳐 MySQL에 저장합니다.
 
 ## 테스트
 
@@ -133,10 +145,10 @@ GitHub 설치 요청은 `Controller → Service → GitHubApiClient → GitHub A
 ./gradlew build --no-daemon
 ```
 
-기본 빌드는 테스트 전용 H2 DB를 사용합니다. 기존 GitHub 연동 테스트와 함께 회원 생성, 재로그인, 동시 로그인 시 중복 방지, DB 장애 시 로그인 거부를 검증합니다. 테스트에서 GitHub API는 대역을 사용합니다.
+기본 빌드는 테스트 전용 H2 DB를 사용합니다. 회원 생성·재로그인·동시 로그인 시 중복 방지·DB 장애 시 로그인 거부와 함께 목록의 전체 페이지 저장, 로그아웃 후 선택 복원, 회원별 접근 범위, 갱신 시 선택 유지·초기화, GitHub·DB 오류 시 이전 목록 보존, 설치 콜백의 최신 권한 확인을 검증합니다. 테스트에서 GitHub API는 대역을 사용합니다.
 
 MySQL에서도 확인하려면 테스트 전용 데이터베이스를 준비하고 `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`로 접속 정보를 지정합니다. 테스트는 회원 데이터를 초기화하므로 개발·운영 DB와 분리합니다.
 
 ## 현재 범위
 
-다음 구현 범위는 설치 정보 DB 저장, 웹훅, 앱 private key를 사용하는 백그라운드 작업, LLM QA 실행입니다. 세션과 access/refresh token은 서버 메모리에 유지되며 재시작·로그아웃·세션 만료 시 다시 로그인해야 합니다.
+다음 구현 범위는 웹훅, 앱 private key를 사용하는 백그라운드 작업, LLM QA 실행입니다. 회원별 설치·저장소 목록과 마지막 선택은 DB에 유지됩니다. 세션과 access/refresh token은 서버 메모리에 유지되며 재시작·로그아웃·세션 만료 시 다시 로그인해야 합니다.
