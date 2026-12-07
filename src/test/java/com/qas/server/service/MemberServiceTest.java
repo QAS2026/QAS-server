@@ -3,6 +3,7 @@ package com.qas.server.service;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -12,15 +13,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest
 @TestPropertySource(locations = "classpath:database-test.properties")
 class MemberServiceTest {
     @Autowired MemberService service;
-    @Autowired MemberRepository members;
+    @MockitoSpyBean MemberRepository members;
     @Autowired JdbcTemplate jdbc;
 
     @BeforeEach void clearMembers() {
@@ -62,26 +66,36 @@ class MemberServiceTest {
         assertEquals(2, members.count());
     }
 
-    @Test void concurrentFirstLoginsResolveToOneMember() throws Exception {
-        var ready = new CountDownLatch(6);
-        var start = new CountDownLatch(1);
+    @Test void concurrentFirstLoginsRejectConflictingInsertsWithoutRetry() throws Exception {
+        var reads = new CountDownLatch(6);
+        var repositoryAnswer = mockingDetails(members).getMockCreationSettings().getDefaultAnswer();
+        doAnswer(invocation -> {
+            var result = repositoryAnswer.answer(invocation);
+            // Let all six transactions observe a missing member before any of them inserts it.
+            reads.countDown();
+            assertTrue(reads.await(10, TimeUnit.SECONDS));
+            return result;
+        }).when(members).findByGithubId(103);
         var results = new ArrayList<Future<Member>>();
+        int successes = 0;
+        int conflicts = 0;
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 6; i++) {
-                results.add(executor.submit(() -> {
-                    ready.countDown();
-                    assertTrue(start.await(10, TimeUnit.SECONDS));
-                    return service.saveGitHubMember(103, "concurrent", "Concurrent", "");
-                }));
+                results.add(executor.submit(() -> service.saveGitHubMember(103, "concurrent", "Concurrent", "")));
             }
-            try {
-                assertTrue(ready.await(10, TimeUnit.SECONDS));
-            } finally {
-                start.countDown();
+            for (var result : results) {
+                try {
+                    assertNotNull(result.get(15, TimeUnit.SECONDS).getId());
+                    successes++;
+                } catch (ExecutionException exception) {
+                    assertInstanceOf(DataIntegrityViolationException.class, exception.getCause());
+                    conflicts++;
+                }
             }
-            Long id = results.getFirst().get(15, TimeUnit.SECONDS).getId();
-            for (var result : results) assertEquals(id, result.get(15, TimeUnit.SECONDS).getId());
         }
+        assertEquals(1, successes);
+        assertEquals(5, conflicts);
+        verify(members, times(6)).findByGithubId(103);
         assertEquals(1, members.count());
     }
 }

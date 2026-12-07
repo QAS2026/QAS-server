@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
@@ -52,6 +53,18 @@ class GitHubOAuth2UserServiceTest {
         assertEquals("member_persistence_failed", error.getError().getErrorCode());
         assertFalse(error.getMessage().contains("private-database"));
         assertNull(error.getCause());
+        github.verify();
+    }
+
+    @Test void conflictingMemberInsertRejectsAuthenticationWithoutLeakingDetails() {
+        expectProfile("{\"id\": 1, \"login\": \"octocat\"}");
+        when(members.saveGitHubMember(anyLong(), anyString(), anyString(), anyString()))
+                .thenThrow(new DataIntegrityViolationException("private-unique-constraint-details"));
+        var error = assertThrows(OAuth2AuthenticationException.class, () -> users.loadUser(request()));
+        assertEquals("member_persistence_failed", error.getError().getErrorCode());
+        assertFalse(error.getMessage().contains("private-unique-constraint"));
+        assertNull(error.getCause());
+        verify(members, times(1)).saveGitHubMember(anyLong(), anyString(), anyString(), anyString());
         github.verify();
     }
 
