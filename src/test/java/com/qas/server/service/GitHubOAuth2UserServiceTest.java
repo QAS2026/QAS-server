@@ -29,7 +29,7 @@ class GitHubOAuth2UserServiceTest {
     @BeforeEach void setup() {
         members = mock(MemberService.class);
         users = new GitHubOAuth2UserService(members);
-        var rest = new RestTemplate();
+        RestTemplate rest = new RestTemplate();
         users.setRestOperations(rest);
         github = MockRestServiceServer.createServer(rest);
     }
@@ -39,7 +39,7 @@ class GitHubOAuth2UserServiceTest {
             "{\"id\": \"not-a-number\", \"login\": \"octocat\"}", "{\"id\": 1, \"login\": 123}"})
     void invalidProfileCannotCreateMember(String body) {
         expectProfile(body);
-        var error = assertThrows(OAuth2AuthenticationException.class, () -> users.loadUser(request()));
+        OAuth2AuthenticationException error = assertThrows(OAuth2AuthenticationException.class, () -> users.loadUser(request()));
         assertEquals("invalid_user_info_response", error.getError().getErrorCode());
         verifyNoInteractions(members);
         github.verify();
@@ -49,7 +49,7 @@ class GitHubOAuth2UserServiceTest {
         expectProfile("{\"id\": 1, \"login\": \"octocat\"}");
         when(members.saveGitHubMember(anyLong(), anyString(), anyString(), anyString()))
                 .thenThrow(new DataAccessResourceFailureException("private-database-connection-details"));
-        var error = assertThrows(OAuth2AuthenticationException.class, () -> users.loadUser(request()));
+        OAuth2AuthenticationException error = assertThrows(OAuth2AuthenticationException.class, () -> users.loadUser(request()));
         assertEquals("member_persistence_failed", error.getError().getErrorCode());
         assertFalse(error.getMessage().contains("private-database"));
         assertNull(error.getCause());
@@ -60,7 +60,7 @@ class GitHubOAuth2UserServiceTest {
         expectProfile("{\"id\": 1, \"login\": \"octocat\"}");
         when(members.saveGitHubMember(anyLong(), anyString(), anyString(), anyString()))
                 .thenThrow(new DataIntegrityViolationException("private-unique-constraint-details"));
-        var error = assertThrows(OAuth2AuthenticationException.class, () -> users.loadUser(request()));
+        OAuth2AuthenticationException error = assertThrows(OAuth2AuthenticationException.class, () -> users.loadUser(request()));
         assertEquals("member_persistence_failed", error.getError().getErrorCode());
         assertFalse(error.getMessage().contains("private-unique-constraint"));
         assertNull(error.getCause());
@@ -80,13 +80,13 @@ class GitHubOAuth2UserServiceTest {
     }
 
     private OAuth2UserRequest request() {
-        var registration = ClientRegistration.withRegistrationId("github").clientId("test-client")
+        ClientRegistration registration = ClientRegistration.withRegistrationId("github").clientId("test-client")
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .redirectUri("http://localhost/login/oauth2/code/github")
                 .authorizationUri("https://github.com/login/oauth/authorize")
                 .tokenUri("https://github.com/login/oauth/access_token")
                 .userInfoUri("https://api.github.com/user").userNameAttributeName("id").build();
-        var now = Instant.now();
+        Instant now = Instant.now();
         return new OAuth2UserRequest(registration,
                 new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "test-access-token", now, now.plusSeconds(3600)));
     }

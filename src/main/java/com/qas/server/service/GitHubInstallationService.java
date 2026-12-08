@@ -47,13 +47,13 @@ public class GitHubInstallationService {
     private List<GitHubInstallationResponse> fetchInstallations(Authentication authentication) {
         List<GitHubInstallationResponse> installations = new ArrayList<>();
         for (int page = 1; page <= MAX_INSTALLATION_PAGES; page++) {
-            var response = gitHubApiClient.fetchInstallationsPage(page, authentication);
-            var rows = getRows(response, "installations");
-            for (var row : rows) {
+            Map<String, Object> response = gitHubApiClient.fetchInstallationsPage(page, authentication);
+            List<Map<String, Object>> rows = getRows(response, "installations");
+            for (Map<String, Object> row : rows) {
                 if (!isActiveInstallationForCurrentApp(row)) {
                     continue;
                 }
-                var account = getObject(row.get("account"));
+                Map<String, Object> account = getObject(row.get("account"));
                 installations.add(new GitHubInstallationResponse(((Number) row.get("id")).longValue(),
                         String.valueOf(account.get("login")), String.valueOf(account.get("type")),
                         String.valueOf(row.get("repository_selection"))));
@@ -105,7 +105,7 @@ public class GitHubInstallationService {
         }
         try {
             // A callback must always use fresh GitHub data, even if this member has a saved catalog.
-            var installations = refresh(authentication);
+            List<GitHubInstallationResponse> installations = refresh(authentication);
             return installations.stream().anyMatch(installation -> installation.id() == installationId)
                     ? frontendProperties.redirectToHome("installation=success") : frontendProperties.redirectToHome("installation=unverified");
         } catch (GitHubIntegrationException | DataAccessException | TransactionException exception) {
@@ -120,9 +120,9 @@ public class GitHubInstallationService {
     }
 
     private List<GitHubInstallationResponse> synchronize(long memberId, Authentication authentication) {
-        var installations = fetchInstallations(authentication);
-        var snapshots = new ArrayList<GitHubCatalogService.InstallationSnapshot>();
-        for (var installation : installations) {
+        List<GitHubInstallationResponse> installations = fetchInstallations(authentication);
+        List<GitHubCatalogService.InstallationSnapshot> snapshots = new ArrayList<>();
+        for (GitHubInstallationResponse installation : installations) {
             snapshots.add(new GitHubCatalogService.InstallationSnapshot(installation,
                     fetchRepositories(installation.id(), authentication)));
         }
@@ -132,10 +132,10 @@ public class GitHubInstallationService {
     }
 
     private List<GitHubRepositoryResponse> fetchRepositories(long installationId, Authentication authentication) {
-        var repositories = new ArrayList<GitHubRepositoryResponse>();
+        List<GitHubRepositoryResponse> repositories = new ArrayList<>();
         for (int page = 1; page <= MAX_REPOSITORY_PAGES; page++) {
-            var response = gitHubApiClient.fetchRepositoriesPage(installationId, page, authentication);
-            var rows = getRows(response, "repositories");
+            Map<String, Object> response = gitHubApiClient.fetchRepositoriesPage(installationId, page, authentication);
+            List<Map<String, Object>> rows = getRows(response, "repositories");
             repositories.addAll(rows.stream().map(row -> new GitHubRepositoryResponse(
                     ((Number) row.get("id")).longValue(), String.valueOf(row.get("full_name")),
                     Boolean.TRUE.equals(row.get("private")), String.valueOf(row.get("html_url")))).toList());

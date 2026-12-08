@@ -44,7 +44,7 @@ public class SecurityConfig {
     @Bean
     OAuth2AuthorizedClientManager authorizedClientManager(ClientRegistrationRepository registrations,
             OAuth2AuthorizedClientRepository repository) {
-        var manager = new DefaultOAuth2AuthorizedClientManager(registrations, repository);
+        DefaultOAuth2AuthorizedClientManager manager = new DefaultOAuth2AuthorizedClientManager(registrations, repository);
         manager.setAuthorizedClientProvider(OAuth2AuthorizedClientProviderBuilder.builder()
                 .authorizationCode().refreshToken().build());
         return manager;
@@ -54,7 +54,7 @@ public class SecurityConfig {
     SecurityFilterChain security(HttpSecurity http, ClientRegistrationRepository registrations,
             OAuth2AuthorizedClientRepository authorizedClients, GitHubLoginFailureHandler loginFailureHandler,
             FrontendProperties frontendProperties, GitHubOAuth2UserService gitHubOAuth2UserService) throws Exception {
-        var resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations, "/oauth2/authorization");
+        DefaultOAuth2AuthorizationRequestResolver resolver = new DefaultOAuth2AuthorizationRequestResolver(registrations, "/oauth2/authorization");
         resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
         return http.cors(Customizer.withDefaults()).authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/csrf", "/api/auth/login", "/error", "/oauth2/**", "/login/**").permitAll()
@@ -75,12 +75,12 @@ public class SecurityConfig {
 
     @Bean
     CorsConfigurationSource corsConfigurationSource(FrontendProperties frontendProperties) {
-        var configuration = new CorsConfiguration();
+        CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(List.of(frontendProperties.baseUrl()));
         configuration.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
         configuration.setAllowCredentials(true);
-        var source = new UrlBasedCorsConfigurationSource();
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", configuration);
         return source;
     }

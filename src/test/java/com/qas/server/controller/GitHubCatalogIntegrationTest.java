@@ -51,9 +51,9 @@ class GitHubCatalogIntegrationTest {
     }
 
     @Test void allPagesAndSelectionSurviveLogoutWithoutMoreGitHubCalls() throws Exception {
-        var rows = IntStream.rangeClosed(1, 31).mapToObj(i -> repository(i)).toList();
+        List<Map<String, Object>> rows = IntStream.rangeClosed(1, 31).mapToObj(i -> repository(i)).toList();
         givenCatalog(101, rows);
-        var session = new MockHttpSession();
+        MockHttpSession session = new MockHttpSession();
         mvc.perform(get(BASE).session(session).with(user(201)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(101));
         mvc.perform(get(BASE + "/101/repositories").param("page", "2").session(session).with(user(201)))
@@ -102,7 +102,7 @@ class GitHubCatalogIntegrationTest {
                 .thenReturn(Map.of("installations", List.of(installation(101))));
         when(github.fetchRepositoriesPage(eq(101L), eq(1), any())).thenAnswer(invocation -> {
             Authentication authentication = invocation.getArgument(2);
-            var user = (OAuth2User) authentication.getPrincipal();
+            OAuth2User user = (OAuth2User) authentication.getPrincipal();
             long id = ((Number) user.getAttribute("id")).longValue();
             return Map.of("total_count", 1, "repositories", List.of(repository(id == 201 ? 1 : 2)));
         });
@@ -130,7 +130,7 @@ class GitHubCatalogIntegrationTest {
         givenCatalog(101, List.of(repository(1)));
         mvc.perform(get(BASE).with(user(201))).andExpect(status().isOk());
         select(201, 101, 1);
-        var renamed = Map.<String, Object>of("id", 1L, "full_name", "owner/renamed",
+        Map<String, Object> renamed = Map.of("id", 1L, "full_name", "owner/renamed",
                 "private", false, "html_url", "https://github.com/owner/renamed");
         givenCatalog(101, List.of(renamed));
         mvc.perform(post(BASE + "/refresh").with(user(201)).with(csrf())).andExpect(status().isOk());
@@ -180,8 +180,8 @@ class GitHubCatalogIntegrationTest {
         mvc.perform(get(BASE).with(user(201))).andExpect(status().isOk());
         select(201, 101, 1);
         long memberId = members.getByGitHubId(201).getId();
-        var duplicate = new GitHubRepositoryResponse(2, "owner/repo", true, "https://github.com/owner/repo");
-        var snapshot = new GitHubCatalogService.InstallationSnapshot(
+        GitHubRepositoryResponse duplicate = new GitHubRepositoryResponse(2, "owner/repo", true, "https://github.com/owner/repo");
+        GitHubCatalogService.InstallationSnapshot snapshot = new GitHubCatalogService.InstallationSnapshot(
                 new GitHubInstallationResponse(101, "owner", "User", "selected"), List.of(duplicate, duplicate));
         assertThrows(DataIntegrityViolationException.class, () -> catalog.replace(memberId, List.of(snapshot)));
         mvc.perform(get(BASE + "/101/repositories").with(user(201)))
@@ -195,8 +195,8 @@ class GitHubCatalogIntegrationTest {
         mvc.perform(get(BASE).with(user(201))).andExpect(status().isOk());
         select(201, 101, 1);
         when(github.fetchInstallationsPage(eq(1), any())).thenReturn(Map.of("installations", List.of()));
-        var session = new MockHttpSession();
-        var state = states.issue(session);
+        MockHttpSession session = new MockHttpSession();
+        String state = states.issue(session);
         mvc.perform(get(BASE + "/callback").session(session).with(user(201)).param("state", state)
                         .param("installation_id", "101").param("setup_action", "install"))
                 .andExpect(redirectedUrl("http://localhost:3000/?installation=unverified"));
@@ -256,7 +256,7 @@ class GitHubCatalogIntegrationTest {
     }
 
     private static Map<String, Object> repository(long id) {
-        var name = "owner/repo-%03d".formatted(id);
+        String name = "owner/repo-%03d".formatted(id);
         return Map.of("id", id, "full_name", name, "private", true, "html_url", "https://github.com/" + name);
     }
 }

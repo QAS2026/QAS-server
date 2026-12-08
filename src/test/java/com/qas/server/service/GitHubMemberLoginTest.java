@@ -1,7 +1,9 @@
 package com.qas.server.service;
 
 import java.time.Instant;
+import com.qas.server.entity.Member;
 import com.qas.server.repository.MemberRepository;
+import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +38,7 @@ class GitHubMemberLoginTest {
 
     @BeforeEach void setup() {
         members.deleteAll();
-        var rest = new RestTemplate();
+        RestTemplate rest = new RestTemplate();
         github = MockRestServiceServer.createServer(rest);
         users.setRestOperations(rest);
     }
@@ -51,9 +53,9 @@ class GitHubMemberLoginTest {
                 {"id": 201, "login": "octocat", "name": "Octocat", "avatar_url": "https://avatars.githubusercontent.com/u/201",
                  "email": "private@example.com"}
                 """);
-        var user = users.loadUser(request());
-        var first = members.findByGithubId(201).orElseThrow();
-        var session = new MockHttpSession();
+        OAuth2User user = users.loadUser(request());
+        Member first = members.findByGithubId(201).orElseThrow();
+        MockHttpSession session = new MockHttpSession();
         mvc.perform(get("/api/me").session(session).with(oauth2Login().oauth2User(user)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(201))
@@ -68,7 +70,7 @@ class GitHubMemberLoginTest {
 
         github.reset();
         expectProfile("{\"id\": 201, \"login\": \"renamed\", \"name\": null, \"avatar_url\": null}");
-        var returningUser = users.loadUser(request());
+        OAuth2User returningUser = users.loadUser(request());
         mvc.perform(get("/api/me").with(oauth2Login().oauth2User(returningUser)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.memberId").value(first.getId()))
@@ -92,7 +94,7 @@ class GitHubMemberLoginTest {
     }
 
     private OAuth2UserRequest request() {
-        var now = Instant.now();
+        Instant now = Instant.now();
         return new OAuth2UserRequest(registrations.findByRegistrationId("github"),
                 new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "test-access-token", now, now.plusSeconds(3600)));
     }

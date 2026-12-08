@@ -31,20 +31,20 @@ class GitHubInstallationServiceTest {
     Authentication authentication = mock(Authentication.class);
     GitHubCatalogService catalog = mock(GitHubCatalogService.class);
     @BeforeEach void setup() {
-        var builder = RestClient.builder().baseUrl("https://api.github.com");
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://api.github.com");
         server = MockRestServiceServer.bindTo(builder).build();
-        var manager = mock(OAuth2AuthorizedClientManager.class);
-        var registration = ClientRegistration.withRegistrationId("github").clientId("client").clientSecret("secret")
+        OAuth2AuthorizedClientManager manager = mock(OAuth2AuthorizedClientManager.class);
+        ClientRegistration registration = ClientRegistration.withRegistrationId("github").clientId("client").clientSecret("secret")
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).redirectUri("http://localhost/callback")
                 .authorizationUri("https://github.com/login/oauth/authorize").tokenUri("https://github.com/login/oauth/access_token")
                 .userInfoUri("https://api.github.com/user").userNameAttributeName("id").build();
-        var token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "server-only-token", Instant.now(), Instant.now().plusSeconds(3600));
+        OAuth2AccessToken token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "server-only-token", Instant.now(), Instant.now().plusSeconds(3600));
         when(manager.authorize(any())).thenReturn(new OAuth2AuthorizedClient(registration, "test-user", token));
-        var user = mock(OAuth2User.class);
+        OAuth2User user = mock(OAuth2User.class);
         when(user.getAttributes()).thenReturn(Map.of("id", 1));
         when(authentication.getPrincipal()).thenReturn(user);
-        var members = mock(MemberService.class);
-        var member = mock(Member.class);
+        MemberService members = mock(MemberService.class);
+        Member member = mock(Member.class);
         when(member.getId()).thenReturn(1L);
         when(members.getByGitHubId(1)).thenReturn(member);
         installationService = new GitHubInstallationService(new GitHubApiClient(builder.build(), manager),
@@ -72,13 +72,13 @@ class GitHubInstallationServiceTest {
     }
     @Test void cachedRepositoryPagesDoNotCallGitHub() {
         when(catalog.isInitialized(1)).thenReturn(true);
-        var page = new GitHubRepositoryPageResponse(0, 2, List.of());
+        GitHubRepositoryPageResponse page = new GitHubRepositoryPageResponse(0, 2, List.of());
         when(catalog.getRepositories(1, 101, 2)).thenReturn(page);
         assertEquals(page, installationService.getRepositories(101, 2, authentication));
     }
     @Test void revokedTokenReturnsReauthenticationWithoutLeakingGitHubResponse() {
         server.expect(anything()).andRespond(withUnauthorizedRequest());
-        var error = assertThrows(GitHubIntegrationException.class, () -> installationService.getInstallations(authentication));
+        GitHubIntegrationException error = assertThrows(GitHubIntegrationException.class, () -> installationService.getInstallations(authentication));
         assertEquals(401, error.getStatus()); assertFalse(error.getMessage().contains("server-only-token"));
         verify(catalog, never()).replace(anyLong(), anyList());
     }

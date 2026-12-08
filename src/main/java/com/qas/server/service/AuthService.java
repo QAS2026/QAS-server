@@ -1,5 +1,6 @@
 package com.qas.server.service;
 
+import com.qas.server.entity.Member;
 import com.qas.server.config.FrontendProperties;
 import com.qas.server.config.GitHubProperties;
 import com.qas.server.dto.GitHubUserResponse;
@@ -21,7 +22,7 @@ public class AuthService {
 
     public GitHubUserResponse getCurrentUser(Authentication authentication) { //로그인한 사용자 조회
         OAuth2User user = (OAuth2User) authentication.getPrincipal();
-        var member = members.getByGitHubId(Long.parseLong(String.valueOf(user.getAttributes().get("id"))));
+        Member member = members.getByGitHubId(Long.parseLong(String.valueOf(user.getAttributes().get("id"))));
         return new GitHubUserResponse(member.getGithubId(), member.getGithubLogin(),
                 member.getDisplayName(), member.getAvatarUrl(), member.getId());
     }

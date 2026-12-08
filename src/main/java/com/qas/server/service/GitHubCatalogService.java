@@ -11,6 +11,7 @@ import com.qas.server.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,8 +38,8 @@ public class GitHubCatalogService {
     }
 
     public GitHubRepositoryPageResponse getRepositories(long memberId, long installationId, int page) {
-        var installation = getInstallation(memberId, installationId);
-        var result = repositories.findByInstallation_Id(installation.getId(),
+        GitHubInstallation installation = getInstallation(memberId, installationId);
+        Page<GitHubRepository> result = repositories.findByInstallation_Id(installation.getId(),
                 PageRequest.of(page - 1, REPOSITORIES_PER_PAGE, Sort.by("fullName", "repositoryId")));
         return new GitHubRepositoryPageResponse(Math.toIntExact(result.getTotalElements()), page,
                 result.getContent().stream().map(GitHubRepository::toResponse).toList());
@@ -52,11 +53,11 @@ public class GitHubCatalogService {
     @Transactional
     public GitHubSelectionResponse select(long memberId, long installationId, long repositoryId) {
         lockMember(memberId);
-        var installation = getInstallation(memberId, installationId);
+        GitHubInstallation installation = getInstallation(memberId, installationId);
         if (!repositories.existsByInstallation_IdAndRepositoryId(installation.getId(), repositoryId)) {
             throw new GitHubIntegrationException(403, "이 저장소를 선택할 권한이 없습니다.");
         }
-        var catalog = catalogs.findById(memberId).orElseThrow();
+        GitHubCatalog catalog = catalogs.findById(memberId).orElseThrow();
         catalog.select(installationId, repositoryId);
         return selection(catalog);
     }
@@ -64,8 +65,8 @@ public class GitHubCatalogService {
     @Transactional
     public void replace(long memberId, List<InstallationSnapshot> snapshots) {
         // Serialize refresh/selection writes for one member, including the very first sync.
-        var member = lockMember(memberId);
-        var catalog = catalogs.findById(memberId).orElseGet(() -> catalogs.saveAndFlush(new GitHubCatalog(member)));
+        Member member = lockMember(memberId);
+        GitHubCatalog catalog = catalogs.findById(memberId).orElseGet(() -> catalogs.saveAndFlush(new GitHubCatalog(member)));
         boolean selectionStillExists = snapshots.stream().anyMatch(snapshot ->
                 Long.valueOf(snapshot.installation().id()).equals(catalog.getSelectedInstallationId())
                 && snapshot.repositories().stream().anyMatch(repository ->
@@ -77,9 +78,9 @@ public class GitHubCatalogService {
         catalog.clearInstallations();
         // Delete the previous rows before inserting the same member/installation keys.
         catalogs.flush();
-        for (var snapshot : snapshots) {
-            var installation = new GitHubInstallation(catalog, snapshot.installation());
-            for (var repository : snapshot.repositories()) {
+        for (InstallationSnapshot snapshot : snapshots) {
+            GitHubInstallation installation = new GitHubInstallation(catalog, snapshot.installation());
+            for (GitHubRepositoryResponse repository : snapshot.repositories()) {
                 installation.addRepository(new GitHubRepository(installation, repository));
             }
             catalog.addInstallation(installation);

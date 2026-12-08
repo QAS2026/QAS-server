@@ -17,8 +17,8 @@ public class MemberService {
 
     @Transactional
     public Member saveGitHubMember(long githubId, String login, String name, String avatarUrl) {
-        var now = now();
-        var member = members.findByGithubId(githubId)
+        LocalDateTime now = now();
+        Member member = members.findByGithubId(githubId)
                 .orElseGet(() -> new Member(githubId, login, name, avatarUrl, now));
         member.updateGitHubProfile(login, name, avatarUrl, now);
         return members.saveAndFlush(member);

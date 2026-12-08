@@ -7,6 +7,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -29,13 +30,13 @@ public class GitHubApiClient { // http상태코드
 
     private Map<String, Object> get(String path, Authentication authentication) {
         try {
-            var authorizedClient = authorizedClientManager.authorize(
+            OAuth2AuthorizedClient authorizedClient = authorizedClientManager.authorize(
                     OAuth2AuthorizeRequest.withClientRegistrationId("github").principal(authentication).build());
             if (authorizedClient == null) {
                 throw new GitHubIntegrationException(401, "GitHub에 다시 로그인해 주세요.");
             }
 
-            var response = githubRestClient.get().uri(path)
+            Map<String, Object> response = githubRestClient.get().uri(path)
                     .headers(headers -> headers.setBearerAuth(authorizedClient.getAccessToken().getTokenValue()))
                     .retrieve().body(new ParameterizedTypeReference<Map<String, Object>>() {});
             if (response == null) {

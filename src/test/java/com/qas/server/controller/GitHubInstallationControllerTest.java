@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import com.qas.server.entity.Member;
 import com.qas.server.client.GitHubApiClient;
 import com.qas.server.service.GitHubInstallationStateService;
 import com.qas.server.service.MemberService;
@@ -81,7 +82,7 @@ class GitHubInstallationControllerTest {
         mvc.perform(post("/api/auth/logout").with(oauth2Login()).with(csrf())).andExpect(status().isNoContent());
     }
     @Test void profileReturnsOnlyPublicFields() throws Exception {
-        var member = members.saveGitHubMember(1, "octocat", "Octocat", "");
+        Member member = members.saveGitHubMember(1, "octocat", "Octocat", "");
         mvc.perform(get("/api/me").with(oauth2Login().attributes(a -> {
             a.put("id", 1); a.put("login", "old-octocat"); a.put("email", "private@example.com");
         }))).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(1))
@@ -94,8 +95,9 @@ class GitHubInstallationControllerTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.url", startsWith("https://github.com/apps/qa-test/installations/new?state=")));
     }
     @Test void callbackVerifiesInstallationAndRejectsReplay() throws Exception {
-        var session = new MockHttpSession(); var state = states.issue(session);
-        var installation = Map.of("id", 101L, "app_id", 42,
+        MockHttpSession session = new MockHttpSession();
+        String state = states.issue(session);
+        Map<String, Object> installation = Map.of("id", 101L, "app_id", 42,
                 "account", Map.of("login", "octocat", "type", "User"), "repository_selection", "selected");
         when(github.fetchInstallationsPage(eq(1), any()))
                 .thenReturn(Map.of("installations", List.of(installation)));
@@ -110,14 +112,16 @@ class GitHubInstallationControllerTest {
         verify(github, times(1)).fetchInstallationsPage(eq(1), any());
     }
     @Test void cannotClaimAnotherUsersInstallation() throws Exception {
-        var session = new MockHttpSession(); var state = states.issue(session);
+        MockHttpSession session = new MockHttpSession();
+        String state = states.issue(session);
         when(github.fetchInstallationsPage(eq(1), any())).thenReturn(Map.of("installations", List.of()));
         mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login().attributes(a -> a.put("id", 1)))
                         .param("state", state).param("installation_id", "999").param("setup_action", "install"))
                 .andExpect(redirectedUrl("http://localhost:3000/?installation=unverified"));
     }
     @Test void pendingOrganizationApprovalIsNotSuccess() throws Exception {
-        var session = new MockHttpSession(); var state = states.issue(session);
+        MockHttpSession session = new MockHttpSession();
+        String state = states.issue(session);
         mvc.perform(get("/api/github/installations/callback").session(session).with(oauth2Login())
                         .param("state", state).param("setup_action", "request"))
                 .andExpect(redirectedUrl("http://localhost:3000/?installation=pending"));

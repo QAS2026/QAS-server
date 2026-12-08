@@ -2,13 +2,16 @@ package com.qas.server.service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
 import com.qas.server.entity.Member;
 import com.qas.server.repository.MemberRepository;
+import org.mockito.stubbing.Answer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,8 +35,8 @@ class MemberServiceTest {
     }
 
     @Test void firstLoginCreatesStableLocalIdentity() {
-        var member = service.saveGitHubMember(101, "octocat", "Octocat", "https://avatars.githubusercontent.com/u/101");
-        var saved = members.findByGithubId(101).orElseThrow();
+        Member member = service.saveGitHubMember(101, "octocat", "Octocat", "https://avatars.githubusercontent.com/u/101");
+        Member saved = members.findByGithubId(101).orElseThrow();
         assertNotNull(saved.getId());
         assertEquals(member.getId(), saved.getId());
         assertEquals("octocat", saved.getGithubLogin());
@@ -43,12 +46,12 @@ class MemberServiceTest {
     }
 
     @Test void returningMemberKeepsIdentityAndCreationDateWhenGitHubLoginChanges() {
-        var first = service.saveGitHubMember(101, "old-login", "Old Name", "old-avatar");
-        var previousLogin = LocalDateTime.of(2025, 1, 1, 0, 0);
+        Member first = service.saveGitHubMember(101, "old-login", "Old Name", "old-avatar");
+        LocalDateTime previousLogin = LocalDateTime.of(2025, 1, 1, 0, 0);
         jdbc.update("UPDATE members SET updated_at = ?, last_login_at = ? WHERE id = ?",
                 previousLogin, previousLogin, first.getId());
 
-        var returning = service.saveGitHubMember(101, "new-login", "New Name", "new-avatar");
+        Member returning = service.saveGitHubMember(101, "new-login", "New Name", "new-avatar");
         assertEquals(1, members.count());
         assertEquals(first.getId(), returning.getId());
         assertEquals(first.getCreatedAt(), returning.getCreatedAt());
@@ -60,30 +63,30 @@ class MemberServiceTest {
     }
 
     @Test void reusedGitHubLoginDoesNotMergeDifferentAccounts() {
-        var first = service.saveGitHubMember(101, "reused-login", "First", "");
-        var second = service.saveGitHubMember(102, "reused-login", "Second", "");
+        Member first = service.saveGitHubMember(101, "reused-login", "First", "");
+        Member second = service.saveGitHubMember(102, "reused-login", "Second", "");
         assertNotEquals(first.getId(), second.getId());
         assertEquals(2, members.count());
     }
 
     @Test void concurrentFirstLoginsRejectConflictingInsertsWithoutRetry() throws Exception {
-        var reads = new CountDownLatch(6);
-        var repositoryAnswer = mockingDetails(members).getMockCreationSettings().getDefaultAnswer();
+        CountDownLatch reads = new CountDownLatch(6);
+        Answer<?> repositoryAnswer = mockingDetails(members).getMockCreationSettings().getDefaultAnswer();
         doAnswer(invocation -> {
-            var result = repositoryAnswer.answer(invocation);
+            Object result = repositoryAnswer.answer(invocation);
             // Let all six transactions observe a missing member before any of them inserts it.
             reads.countDown();
             assertTrue(reads.await(10, TimeUnit.SECONDS));
             return result;
         }).when(members).findByGithubId(103);
-        var results = new ArrayList<Future<Member>>();
+        List<Future<Member>> results = new ArrayList<>();
         int successes = 0;
         int conflicts = 0;
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 6; i++) {
                 results.add(executor.submit(() -> service.saveGitHubMember(103, "concurrent", "Concurrent", "")));
             }
-            for (var result : results) {
+            for (Future<Member> result : results) {
                 try {
                     assertNotNull(result.get(15, TimeUnit.SECONDS).getId());
                     successes++;

@@ -40,7 +40,7 @@ public class GitHubLoginFailureHandler implements AuthenticationFailureHandler {
     static String category(AuthenticationException exception) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
             String message = cause.getMessage();
-            for (var entry : CATEGORIES.entrySet()) {
+            for (Map.Entry<String, String> entry : CATEGORIES.entrySet()) {
                 if (cause instanceof OAuth2AuthenticationException oauth
                         && entry.getKey().equals(oauth.getError().getErrorCode())) return entry.getValue();
                 if (message != null && message.contains("[" + entry.getKey() + "]")) return entry.getValue();
