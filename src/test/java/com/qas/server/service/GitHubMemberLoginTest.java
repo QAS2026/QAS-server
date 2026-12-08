@@ -3,6 +3,7 @@ package com.qas.server.service;
 import java.time.Instant;
 import com.qas.server.entity.Member;
 import com.qas.server.repository.MemberRepository;
+import com.qas.server.repository.GitHubInstallationRepository;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,11 +33,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class GitHubMemberLoginTest {
     @Autowired GitHubOAuth2UserService users;
     @Autowired MemberRepository members;
+    @Autowired GitHubInstallationRepository gitHubInstallationRepository;
     @Autowired ClientRegistrationRepository registrations;
     @Autowired MockMvc mvc;
     MockRestServiceServer github;
 
     @BeforeEach void setup() {
+        gitHubInstallationRepository.deleteAll();
         members.deleteAll();
         RestTemplate rest = new RestTemplate();
         github = MockRestServiceServer.createServer(rest);

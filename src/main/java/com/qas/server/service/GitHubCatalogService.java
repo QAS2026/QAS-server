@@ -20,33 +20,33 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class GitHubCatalogService {
     public static final int REPOSITORIES_PER_PAGE = 30;
-    private final GitHubCatalogRepository catalogs;
-    private final GitHubInstallationRepository installations;
-    private final GitHubRepositoryRepository repositories;
-    private final MemberRepository members;
+    private final GitHubCatalogRepository gitHubCatalogRepository;
+    private final GitHubInstallationRepository gitHubInstallationRepository;
+    private final GitHubRepositoryRepository gitHubRepositoryRepository;
+    private final MemberRepository memberRepository;
 
     public record InstallationSnapshot(GitHubInstallationResponse installation,
             List<GitHubRepositoryResponse> repositories) {}
 
     public boolean isInitialized(long memberId) {
-        return catalogs.existsById(memberId);
+        return gitHubCatalogRepository.existsById(memberId);
     }
 
     public List<GitHubInstallationResponse> getInstallations(long memberId) {
-        return installations.findByCatalog_MemberIdOrderByInstallationId(memberId).stream()
+        return gitHubInstallationRepository.findByCatalog_MemberIdOrderByInstallationId(memberId).stream()
                 .map(GitHubInstallation::toResponse).toList();
     }
 
     public GitHubRepositoryPageResponse getRepositories(long memberId, long installationId, int page) {
         GitHubInstallation installation = getInstallation(memberId, installationId);
-        Page<GitHubRepository> result = repositories.findByInstallation_Id(installation.getId(),
+        Page<GitHubRepository> result = gitHubRepositoryRepository.findByInstallation_Id(installation.getId(),
                 PageRequest.of(page - 1, REPOSITORIES_PER_PAGE, Sort.by("fullName", "repositoryId")));
         return new GitHubRepositoryPageResponse(Math.toIntExact(result.getTotalElements()), page,
                 result.getContent().stream().map(GitHubRepository::toResponse).toList());
     }
 
     public GitHubSelectionResponse getSelection(long memberId) {
-        return catalogs.findById(memberId).map(this::selection)
+        return gitHubCatalogRepository.findById(memberId).map(this::selection)
                 .orElseGet(() -> new GitHubSelectionResponse(null, null));
     }
 
@@ -54,10 +54,10 @@ public class GitHubCatalogService {
     public GitHubSelectionResponse select(long memberId, long installationId, long repositoryId) {
         lockMember(memberId);
         GitHubInstallation installation = getInstallation(memberId, installationId);
-        if (!repositories.existsByInstallation_IdAndRepositoryId(installation.getId(), repositoryId)) {
+        if (!gitHubRepositoryRepository.existsByInstallation_IdAndRepositoryId(installation.getId(), repositoryId)) {
             throw new GitHubIntegrationException(403, "이 저장소를 선택할 권한이 없습니다.");
         }
-        GitHubCatalog catalog = catalogs.findById(memberId).orElseThrow();
+        GitHubCatalog catalog = gitHubCatalogRepository.findById(memberId).orElseThrow();
         catalog.select(installationId, repositoryId);
         return selection(catalog);
     }
@@ -66,7 +66,8 @@ public class GitHubCatalogService {
     public void replace(long memberId, List<InstallationSnapshot> snapshots) {
         // Serialize refresh/selection writes for one member, including the very first sync.
         Member member = lockMember(memberId);
-        GitHubCatalog catalog = catalogs.findById(memberId).orElseGet(() -> catalogs.saveAndFlush(new GitHubCatalog(member)));
+        GitHubCatalog catalog = gitHubCatalogRepository.findById(memberId)
+                .orElseGet(() -> gitHubCatalogRepository.saveAndFlush(new GitHubCatalog(member)));
         boolean selectionStillExists = snapshots.stream().anyMatch(snapshot ->
                 Long.valueOf(snapshot.installation().id()).equals(catalog.getSelectedInstallationId())
                 && snapshot.repositories().stream().anyMatch(repository ->
@@ -75,26 +76,26 @@ public class GitHubCatalogService {
             catalog.select(null, null);
         }
 
-        catalog.clearInstallations();
         // Delete the previous rows before inserting the same member/installation keys.
-        catalogs.flush();
+        gitHubInstallationRepository.deleteByCatalog_MemberId(memberId);
+        gitHubInstallationRepository.flush();
         for (InstallationSnapshot snapshot : snapshots) {
             GitHubInstallation installation = new GitHubInstallation(catalog, snapshot.installation());
             for (GitHubRepositoryResponse repository : snapshot.repositories()) {
                 installation.addRepository(new GitHubRepository(installation, repository));
             }
-            catalog.addInstallation(installation);
+            gitHubInstallationRepository.save(installation);
         }
         catalog.markSynced();
     }
 
     private Member lockMember(long memberId) {
-        return members.findByIdForUpdate(memberId).orElseThrow(() ->
+        return memberRepository.findByIdForUpdate(memberId).orElseThrow(() ->
                 new GitHubIntegrationException(401, "회원 정보를 찾을 수 없습니다. 다시 로그인해 주세요."));
     }
 
     private GitHubInstallation getInstallation(long memberId, long installationId) {
-        return installations.findByCatalog_MemberIdAndInstallationId(memberId, installationId)
+        return gitHubInstallationRepository.findByCatalog_MemberIdAndInstallationId(memberId, installationId)
                 .orElseThrow(() -> new GitHubIntegrationException(403, "이 설치에 접근할 권한이 없습니다."));
     }
 

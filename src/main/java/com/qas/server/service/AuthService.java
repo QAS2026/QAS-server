@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 public class AuthService {
     private final GitHubProperties gitHubProperties;
     private final FrontendProperties frontendProperties;
-    private final MemberService members;
+    private final MemberService memberService;
 
     public String getLoginRedirectUrl() { // 로그인주소반환
         return gitHubProperties.configured() ? "/oauth2/authorization/github" : frontendProperties.redirectToHome("authError=configuration");
@@ -22,7 +22,7 @@ public class AuthService {
 
     public GitHubUserResponse getCurrentUser(Authentication authentication) { //로그인한 사용자 조회
         OAuth2User user = (OAuth2User) authentication.getPrincipal();
-        Member member = members.getByGitHubId(Long.parseLong(String.valueOf(user.getAttributes().get("id"))));
+        Member member = memberService.getByGitHubId(Long.parseLong(String.valueOf(user.getAttributes().get("id"))));
         return new GitHubUserResponse(member.getGithubId(), member.getGithubLogin(),
                 member.getDisplayName(), member.getAvatarUrl(), member.getId());
     }

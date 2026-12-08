@@ -1,8 +1,6 @@
 package com.qas.server.entity;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -27,9 +25,6 @@ public class GitHubCatalog {
     private Long selectedInstallationId;
     private Long selectedRepositoryId;
 
-    @OneToMany(mappedBy = "catalog", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<GitHubInstallation> installations = new ArrayList<>();
-
     public GitHubCatalog(Member member) {
         this.member = member;
         this.syncedAt = Instant.now();
@@ -42,13 +37,5 @@ public class GitHubCatalog {
 
     public void markSynced() {
         this.syncedAt = Instant.now();
-    }
-
-    public void clearInstallations() {
-        installations.clear();
-    }
-
-    public void addInstallation(GitHubInstallation installation) {
-        installations.add(installation);
     }
 }

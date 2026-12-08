@@ -8,6 +8,7 @@ import com.qas.server.dto.GitHubInstallationResponse;
 import com.qas.server.dto.GitHubRepositoryResponse;
 import com.qas.server.exception.GitHubIntegrationException;
 import com.qas.server.repository.MemberRepository;
+import com.qas.server.repository.GitHubInstallationRepository;
 import com.qas.server.service.GitHubCatalogService;
 import com.qas.server.service.GitHubInstallationStateService;
 import com.qas.server.service.MemberService;
@@ -40,11 +41,13 @@ class GitHubCatalogIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired MemberService members;
     @Autowired MemberRepository memberRepository;
+    @Autowired GitHubInstallationRepository gitHubInstallationRepository;
     @Autowired GitHubCatalogService catalog;
     @Autowired GitHubInstallationStateService states;
     @MockitoBean GitHubApiClient github;
 
     @BeforeEach void registerMembers() {
+        gitHubInstallationRepository.deleteAll();
         memberRepository.deleteAll();
         members.saveGitHubMember(201, "alice", "Alice", "");
         members.saveGitHubMember(202, "bob", "Bob", "");

@@ -16,6 +16,7 @@ import com.qas.server.client.GitHubApiClient;
 import com.qas.server.service.GitHubInstallationStateService;
 import com.qas.server.service.MemberService;
 import com.qas.server.repository.MemberRepository;
+import com.qas.server.repository.GitHubInstallationRepository;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -35,9 +36,11 @@ class GitHubInstallationControllerTest {
     @Autowired GitHubInstallationStateService states;
     @Autowired MemberService members;
     @Autowired MemberRepository memberRepository;
+    @Autowired GitHubInstallationRepository gitHubInstallationRepository;
     @MockitoBean GitHubApiClient github;
 
     @BeforeEach void registerMember() {
+        gitHubInstallationRepository.deleteAll();
         memberRepository.deleteAll();
         members.saveGitHubMember(1, "octocat", "Octocat", "");
     }

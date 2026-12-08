@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import com.qas.server.entity.Member;
 import com.qas.server.repository.MemberRepository;
+import com.qas.server.repository.GitHubInstallationRepository;
 import org.mockito.stubbing.Answer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,9 +29,11 @@ import static org.mockito.Mockito.*;
 class MemberServiceTest {
     @Autowired MemberService service;
     @MockitoSpyBean MemberRepository members;
+    @Autowired GitHubInstallationRepository gitHubInstallationRepository;
     @Autowired JdbcTemplate jdbc;
 
     @BeforeEach void clearMembers() {
+        gitHubInstallationRepository.deleteAll();
         members.deleteAll();
     }
 
