@@ -1,0 +1,11 @@
+# Copy to config/local.properties. Never commit real credentials.
+app.github.client-id=YOUR_CLIENT_ID
+app.github.client-secret=YOUR_CLIENT_SECRET
+app.github.app-id=123456
+app.github.slug=your-app-slug
+app.frontend.base-url=http://localhost:3000
+
+# MySQL DB and account must exist before starting the application.
+spring.datasource.url=jdbc:mysql://localhost:3306/qas?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+spring.datasource.username=qas
+spring.datasource.password=YOUR_DATABASE_PASSWORD
